@@ -1,0 +1,56 @@
+name: Mirror 50gramx.com
+
+# A free copy of the built 50gramx.com, for when the network's own edges are
+# down. It holds no source and no private file: it fetches the public build
+# archive that deploy-site-nextjs publishes on eapp-releases (site-latest), checks
+# it against the published SHA-256, and deploys what is inside.
+#
+# The copy is byte-identical to the build, so it is never edited here. Its pages
+# carry canonical links to https://50gramx.com (4,343 HTML pages), so search
+# engines count the copy as the same page as the original.
+#
+# No secret: the public archive is read anonymously, and Pages is deployed with
+# this repository's own GITHUB_TOKEN.
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Fetch the published build and check its SHA-256
+        run: |
+          set -euo pipefail
+          base=https://github.com/50gramx/eapp-releases/releases/download/site-latest
+          curl -fsSL --retry 3 --retry-delay 5 -o site.tar.gz "$base/site.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 5 -o site.tar.gz.sha256 "$base/site.tar.gz.sha256"
+          sha256sum -c site.tar.gz.sha256
+          mkdir _site
+          tar -xzf site.tar.gz -C _site --strip-components=1
+          # GitHub Pages would hide the _next folder under Jekyll without this.
+          touch _site/.nojekyll
+          echo "files: $(find _site -type f | wc -l)"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
